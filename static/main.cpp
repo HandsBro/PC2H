@@ -11,38 +11,35 @@
 #include <unordered_set>
 #include <time.h>
 #include <chrono>
+#include <exception>
 
-void read_queries(const std::string& query_file,
+bool read_queries(const std::string& query_file,
     std::vector<std::pair<unsigned, unsigned> > *queries) {
   std::ifstream qf(query_file.c_str(), std::ios::in);
-  if (qf.is_open()) {
-    std::string line;
-    unsigned s, t;
-    if (!qf.eof()) {
-      while (qf.good()) {
-        getline(qf, line);
-        if (line.length()) {
-          std::istringstream iss(line, std::istringstream::in);
-          iss >> s;
-          iss >> t;
-          queries->push_back(std::make_pair(s, t));
-        }
-      }
-    }
+  if (!qf.is_open()) return false;
+  std::string line;
+  unsigned s, t;
+  while (getline(qf, line)) {
+    std::istringstream iss(line);
+    if (iss >> s >> t) queries->push_back(std::make_pair(s, t));
   }
+  return true;
 }
 
 int main(int argc, char *argv[]) {
   std::string graph_file = "", query_file = "", IndexFileStem = "";
-  for (int i = 0; i < argc; ++i) {
+  for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
     if (arg == "-g") {         // graph file
+      if (i + 1 == argc) return 1;
       graph_file = argv[++i];
     }
     else if (arg == "-q") {  // query file
+      if (i + 1 == argc) return 1;
       query_file = argv[++i];
     }
     else if (arg == "-i") {  // query file
+      if (i + 1 == argc) return 1;
       IndexFileStem = argv[++i];
       // op=true;
     }
@@ -50,15 +47,38 @@ int main(int argc, char *argv[]) {
 
   std::cout << "graph file: " << graph_file << std::endl;
   std::cout << "query file: " << query_file << std::endl;
-  Graph *g_ = new Graph(graph_file);
+  Graph *g_;
+  try {
+    g_ = new Graph(graph_file);
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
   
   std::vector<std::pair<unsigned, unsigned> > queries;
-  read_queries(query_file, &queries);
+  if (!read_queries(query_file, &queries)) {
+    std::cerr << "Cannot open query file: " << query_file << '\n';
+    delete g_;
+    return 1;
+  }
+  for (const auto& query : queries) {
+    if (query.first >= g_->num_nodes() || query.second >= g_->num_nodes()) {
+      std::cerr << "Query node ID out of range\n";
+      delete g_;
+      return 1;
+    }
+  }
 
   unsigned rt = g_->num_nodes()-1;
   Index id(g_,rt);
-  id.PI2();
-  id.PI();
+  try {
+    id.PI2();
+    id.PI();
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    delete g_;
+    return 1;
+  }
   std::cout << "Init over ... " << std::endl;
   id.in_score();
   id.out_score();

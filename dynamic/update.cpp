@@ -2606,6 +2606,7 @@ struct Butterfly
 
 	void AddDelTest( int rsize, vector<int>* tests)
 	{
+			int requested = rsize;
 		srand((unsigned int)time(NULL));
 		levelhash.initialize( level.m_data, N, 10 );
 
@@ -2615,20 +2616,22 @@ struct Butterfly
 
 		random_nodes.initialize(N);
 
-		for ( int i = 0 ; i < rsize ; )
+			for ( int i = 0 ; i < rsize ; ++i )
 		{
 			int x;
 			if(tests->size()>0)  x = (*tests)[i];
 			else  x = rand()%N;//<<15;
 //			x += rand();
 //			x %= N;
-			if ( random_nodes.notexist(x) && levelhash.nottop(TOPNUM,x) )
+				if ( x >= 0 && x < N && random_nodes.notexist(x) && levelhash.nottop(TOPNUM,x) )
 			{
-				random_nodes.insert( x, N-rsize+i );				
+					random_nodes.insert( x, nodes.m_num );
 				nodes.push_back( x );
-				i++;
 			}
 		}
+			rsize = nodes.m_num;
+			if (rsize != requested)
+				printf("Skipped %d invalid, duplicate, or top-ranked update nodes\n", requested - rsize);
 
 		//for ( int i = 0 ; i < links[1][110769].m_num ; ++i )
 		//{
@@ -2651,7 +2654,7 @@ struct Butterfly
 				for ( int j = 0; j < links[dir][p].m_num ; ++j )
 				{
 					int c = links[dir][p][j];
-					if ( random_nodes.notexist(c) || random_nodes.get(c) < N-rsize+i ) 
+					if ( random_nodes.notexist(c) || random_nodes.get(c) < i )
 					{
 						neighbors[dir].push_back( c );
 						xx++;

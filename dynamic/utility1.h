@@ -520,7 +520,7 @@ public:
 			if ( m_data[m] == x )
 			{
 				m_num--;
-				if ( m_num > m ) memcpy( m_data+m, m_data+m+1, sizeof(_T)*(m_num-m) );
+				if ( m_num > m ) memmove( m_data+m, m_data+m+1, sizeof(_T)*(m_num-m) );
 				return true;
 			}
 		}

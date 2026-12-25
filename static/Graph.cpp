@@ -6,6 +6,7 @@
 #include <stack>
 #include <string.h>
 #include <algorithm>
+#include <stdexcept>
 //--------------------------------------------------------------------------------------------------
 /**
  * Constructor
@@ -16,10 +17,11 @@ Graph::Graph(const std::string& filename) :
     n(0), m(0), both(0) {
   std::string line;
   std::ifstream stream(filename.c_str());
-  if (!stream.eof()) {
+  if (!stream) throw std::runtime_error("Cannot open graph file: " + filename);
+  {
     getline(stream, line);  //first line in the file provides information about #edge and #node
     std::istringstream iss(line, std::istringstream::in);
-    iss >> n >> m; //m is useless in thie file, and only n will be accessed and used.
+    if (!(iss >> n >> m) || n == 0) throw std::runtime_error("Invalid graph header");
     nb = std::vector<std::vector<unsigned> >(n);  //adjacent list
     pd = std::vector<std::vector<unsigned> >(n);  //in list
     deg = std::vector<unsigned>(n, 0);
@@ -29,13 +31,14 @@ Graph::Graph(const std::string& filename) :
     // leaves = std::vector<unsigned>(n, 0);
     unsigned s, t, d;
     std::vector<bool> is_root(n, true);
-    getline(stream, line);
-    while (stream.good()) {
+    while (getline(stream, line)) {
       iss.clear();
       iss.str(line);
-      iss >> s;
+      if (!(iss >> s)) continue;
+      if (s >= n) throw std::runtime_error("Graph node ID out of range");
       d = 0;
       while (iss >> t) {  //file goes in this style: s t1 t2 t3 ...
+        if (t >= n) throw std::runtime_error("Graph node ID out of range");
         // std::cout << s << " -> " << t << std::endl;//no output
         nb[s].push_back(t);
         pd[t].push_back(s);
@@ -44,9 +47,7 @@ Graph::Graph(const std::string& filename) :
         is_root[t] = false;
       }
       // std::cout << (s < n) << n << std::endl;
-      assert(s < n);
       deg[s] = d;
-      getline(stream, line);
     }
     for (unsigned i = 0; i < n; ++i) {
       if (!deg[i]) {

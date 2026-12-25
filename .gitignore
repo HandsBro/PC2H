@@ -1,0 +1,9 @@
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Build artifacts
+*.o
+static/2hop
+dynamic/upd
+dynamic/run

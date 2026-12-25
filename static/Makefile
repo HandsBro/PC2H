@@ -1,5 +1,5 @@
 CXX = g++
-CXXFLAGS = -Wall -Wextra -Werror -O3
+CXXFLAGS = -std=c++14 -Wall -Wextra -Werror -O3
 IFLAGS = -Iinclude
 
 OBJ = main.o Graph.o Timer.o Index.o

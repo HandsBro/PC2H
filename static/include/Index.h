@@ -99,7 +99,10 @@ private:
   std::queue<unsigned> ranks;
 
   using CompSig = std::pair<std::vector<unsigned>, std::vector<unsigned>>;
-  std::map<CompSig, unsigned> signature_map;
+  std::map<CompSig, std::set<unsigned>> signature_map;
+  std::unordered_map<unsigned, CompSig> signature_keys;
+  void erase_signature(unsigned cid);
+  void add_signature(unsigned cid);
 
 
 public:

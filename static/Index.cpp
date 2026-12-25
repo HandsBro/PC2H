@@ -13,6 +13,7 @@
 #include <chrono>
 #include <numeric>
 #include <random>
+#include <stdexcept>
 //--------------------------------------------------------------------------------------------------
 //! Constructor.
 /*!
@@ -26,7 +27,7 @@ Index::Index(Graph* g_, unsigned rt){
   labelsize = 0;
   labelsize_c = 0;
   reachable=0;
-  levelNodes = std::vector<std::vector<unsigned> >(n_);
+  levelNodes = std::vector<std::vector<unsigned> >(n_ + 1);
   puredegree = false;
 
   //level approximation.
@@ -85,14 +86,28 @@ unsigned Index::PI2(){//general case of level filters
   // std::vector<unsigned> * degree = g->get_degrees();
   unsigned useless = 0;
   // const std::vector<unsigned> *nb = g->get_roots();  //get the nb list of node:ignore dummuy root.
-  const std::vector<unsigned> *nb = g->get_leaves();  //get the nb list of node:ignore dummuy root.
   // Timer t1; t1.start();
-  for (unsigned i=0; i<nb->size(); ++i) {
-    // std::cout<< i << std::endl;
-    useless = levelFilter((*nb)[i]);
+  std::vector<unsigned> remaining = *g->get_indegrees();
+  std::queue<unsigned> ready;
+  for (unsigned i = 0; i < n_; ++i) {
+    if (remaining[i] == 0) {
+      level[i] = 1;
+      ready.push(i);
+    }
   }
+  unsigned processed = 0;
+  while (!ready.empty()) {
+    unsigned u = ready.front();
+    ready.pop();
+    ++processed;
+    for (unsigned v : *g->get_neighbors(u)) {
+      level[v] = std::max(level[v], level[u] + 1);
+      if (--remaining[v] == 0) ready.push(v);
+    }
+  }
+  if (processed != n_) throw std::runtime_error("Graph must be acyclic");
+  for (unsigned i = 0; i < n_; ++i) levelNodes[level[i]].push_back(i);
   max_level = *max_element(level.begin(), level.end());
-  if (max_level==2) puredegree=true;
   // int leafegdes=0, rootedges=0;
   // for(auto it: *(g->get_roots())) rootedges+=(*degree)[it];
   // for(auto it: *(g->get_leaves())) leafegdes+=(*indegree)[it];
@@ -102,7 +117,6 @@ unsigned Index::PI2(){//general case of level filters
   std::cout<<"n" <<": " << n_ << std::endl; 
   // std::cout<<"roots" <<": " << g->get_roots()->size() << std::endl; 
   // std::cout<<"leaves" << ": " << nb->size() << std::endl; 
-  if((int)(n_- g->get_roots()->size() - nb->size() + g->get_both())<1000000) puredegree=true;
   // puredegree = false;
   // std::cout<< "effective nodes: " << (int)(n_- g->get_roots()->size() - nb->size() + g->get_both() )<< "; FLAG: " << puredegree << std::endl;
   // double t_index = t1.stop();
@@ -146,11 +160,22 @@ unsigned Index::PI(){//from roots
   // const std::vector<unsigned> *roots = g->get_roots(); 
   // visited = std::vector<int>(n_,0);
   unsigned useless = 0;
-  const std::vector<unsigned> *nb = g->get_roots();  //get the nb list of node:ignore dummuy root.
-  for (unsigned i=0; i<nb->size(); ++i) {
-    // std::cout<< i << std::endl;
-    useless = levelFilter_root((*nb)[i]);
-  }; 
+  std::vector<unsigned> remaining = *g->get_degrees();
+  std::queue<unsigned> ready;
+  for (unsigned i = 0; i < n_; ++i) {
+    if (remaining[i] == 0) {
+      level2[i] = 1;
+      ready.push(i);
+    }
+  }
+  while (!ready.empty()) {
+    unsigned u = ready.front();
+    ready.pop();
+    for (unsigned v : *g->get_predecessors(u)) {
+      level2[v] = std::max(level2[v], level2[u] + 1);
+      if (--remaining[v] == 0) ready.push(v);
+    }
+  }
   // std:: cout<< level2[1] << "@@@@@@@@@\n";
   return useless;
 }
@@ -158,7 +183,6 @@ unsigned Index::PI(){//from roots
 void Index::out_score(){
   // std::vector<unsigned>* deg = g->get_indegrees();
   // double limit = 1e20;
-  double out_sum = 0;
   for (int i = max_level; i>=1; i--){
     std::vector<unsigned> levelset = levelNodes[i];
     if (i==max_level){//set to 0
@@ -177,10 +201,14 @@ void Index::out_score(){
           // total_edges++;
           // outscores[*it] = outscores[*it] + (outscores[*it2] + 1)/(*deg)[*it2];
         }
-        out_sum += outscores[*it];
       }
     }
   }
+  double out_sum = std::accumulate(outscores.begin(), outscores.end(), 0.0);
+  double ratio = out_sum / (static_cast<double>(n_) * n_);
+  puredegree = ratio > 1.0;
+  std::cout << "ADH mode: " << (puredegree ? "degree" : "estimate")
+            << " (sum I_out / n^2 = " << ratio << ")" << std::endl;
   // std::cout<< "total edges: " << total_edges << "; jumping edges: " << jummping_edges << "; ratio: " << jummping_edges/total_edges << std::endl;
   // std::cout<< "total nodes (without roots): " << n_- g->get_leaves()->size()<< " ; out sum: " << out_sum << std::endl;
 }
@@ -190,7 +218,6 @@ void Index::in_score(){
   // std::vector<unsigned> * degree = g->get_degrees();
   // std::vector<unsigned>* deg = g->get_degrees();
   // double limit = 1e20;
-  double in_sum = 0;
   for (int i = 1; i<=max_level; ++i){
     std::vector<unsigned> levelset = levelNodes[i];
     if (i==1){//set to 0
@@ -206,7 +233,6 @@ void Index::in_score(){
           // if(inscores[*it]>=limit) inscores[*it]=limit;
           // inscores[*it] = inscores[*it] + (inscores[*it2] + 1)/(*deg)[*it2];
         }
-        in_sum += inscores[*it];
       }
     }
   }
@@ -640,7 +666,7 @@ void Index::output(std::string st){
 void Index::query(std::vector<std::pair<unsigned, unsigned> > *queries){
   // testsize=1'000'000;//100000
   // testsize=1000000;
-  testsize=1000000;
+  testsize=queries->size();
   queriesbuildin.resize(2*testsize);
   for(int i=0; i<testsize; ++i){
     // queriesbuildin[i] = origianl_ref[reduction_ref[(*queries)[i].first]];
@@ -861,7 +887,6 @@ double Index::get_debugtime(){
 }
 
 void Index::express(){
-  int c = 0;
   std::vector<unsigned> *nb;
   std::vector<unsigned> *pd;
   for (auto it = vectorGroups.begin(); it != vectorGroups.end(); ++it) {
@@ -881,7 +906,6 @@ void Index::express(){
           std::cout << num << ": level " << level[num] << "; nb&pd sizes: " << nb->size() << "," << pd->size() << "; ";
       }
       std::cout << std::endl;
-      c++;
 
       // if (c==100) break;
   }
@@ -977,11 +1001,32 @@ int Index::compression(){
   return vectorGroups.size(); //for query construction
 }
 
+void Index::erase_signature(unsigned cid) {
+  auto key = signature_keys.find(cid);
+  if (key == signature_keys.end()) return;
+  auto entry = signature_map.find(key->second);
+  if (entry != signature_map.end()) {
+    entry->second.erase(cid);
+    if (entry->second.empty()) signature_map.erase(entry);
+  }
+  signature_keys.erase(key);
+}
+
+void Index::add_signature(unsigned cid) {
+  if (cid >= cnb.size() || ref_clusters[cid].empty()) return;
+  CompSig key = {cnb[cid], cpd[cid]};
+  for (auto* neighbors : {&key.first, &key.second}) {
+    std::sort(neighbors->begin(), neighbors->end());
+    neighbors->erase(std::unique(neighbors->begin(), neighbors->end()), neighbors->end());
+  }
+  signature_keys[cid] = key;
+  signature_map[key].insert(cid);
+}
+
 void Index::compress_edges(){
   // std::vector<unsigned> * indegree = g->get_indegrees();
   // std::vector<unsigned> * degree = g->get_degrees();
   unsigned c = 0;
-  unsigned cedges = 0;
   // unsigned cedges2 = 0;
   int new_size = vectorGroups.size();
   // global
@@ -1024,6 +1069,7 @@ void Index::compress_edges(){
   
 
   std::vector<unsigned> signs(c,-1);
+  std::vector<unsigned> signs_pd(c,-1);
   c=0;
 
   //! nb by cluster.
@@ -1037,16 +1083,15 @@ void Index::compress_edges(){
         signs[reduction_ref[val]]=c;
       }
     }
-    cedges += cnb[c].size();
     //pd
-    // for (int val : it->first.second) {
-    //   if(signs[reduction_ref[val]]!=newid){
-    //     cpd[newid].push_back(reduction_ref[val]);
-    //     signs[reduction_ref[val]]=newid;
-    //   }
-    // }
+    for (unsigned val : it->first.second) {
+      unsigned prev = reduction_ref[val];
+      if (signs_pd[prev] != c) {
+        cpd[c].push_back(prev);
+        signs_pd[prev] = c;
+      }
+    }
 
-    // cedges += cpd[c].size();
     // cedges2 += cnb[newid].size();
     c++;//in the same order of addition.
   }
@@ -1080,20 +1125,8 @@ void Index::compress_edges(){
   // printf("|E| after compressing is (indeg check): %u\n", cedges2);
 
   signature_map.clear();
-    for (unsigned i = 0; i < cnb.size(); ++i) {
-        if (ref_clusters.find(i) != ref_clusters.end() && !ref_clusters[i].empty()) {
-            std::vector<unsigned> sorted_nb = cnb[i];
-            std::vector<unsigned> sorted_pd = cpd[i];
-            
-            std::sort(sorted_nb.begin(), sorted_nb.end());
-            sorted_nb.erase(std::unique(sorted_nb.begin(), sorted_nb.end()), sorted_nb.end());
-            
-            std::sort(sorted_pd.begin(), sorted_pd.end());
-            sorted_pd.erase(std::unique(sorted_pd.begin(), sorted_pd.end()), sorted_pd.end());
-            
-            signature_map[{sorted_nb, sorted_pd}] = i;
-        }
-    }
+  signature_keys.clear();
+  for (unsigned i = 0; i < cnb.size(); ++i) add_signature(i);
 
 }
 
@@ -1623,11 +1656,11 @@ int Index::delete_node(unsigned u) {
 
 
     if (ref_clusters[cid].empty()) {
-        std::vector<unsigned> sorted_nb = cnb[cid];
-        std::vector<unsigned> sorted_pd = cpd[cid];
-        std::sort(sorted_nb.begin(), sorted_nb.end());
-        std::sort(sorted_pd.begin(), sorted_pd.end());
-        signature_map.erase({sorted_nb, sorted_pd});
+        std::set<unsigned> changed;
+        changed.insert(cid);
+        changed.insert(cpd[cid].begin(), cpd[cid].end());
+        changed.insert(cnb[cid].begin(), cnb[cid].end());
+        for (unsigned id : changed) erase_signature(id);
 
         for (unsigned prev_cid : cpd[cid]) {
             auto& edges = cnb[prev_cid];
@@ -1640,6 +1673,7 @@ int Index::delete_node(unsigned u) {
 
         cnb[cid].clear();
         cpd[cid].clear();
+        for (unsigned id : changed) add_signature(id);
         return 1; 
     } else {
         if (origianl_ref[cid] == u) origianl_ref[cid] = *ref_clusters[cid].begin();
@@ -1660,12 +1694,17 @@ int Index::insert_node(unsigned u, const std::vector<unsigned>& orig_nb, const s
             auto& hits = pair.second;
 
             if (hits.size() < ref_clusters[cid].size()) {
+                std::set<unsigned> changed;
+                changed.insert(cid);
+                changed.insert(cpd[cid].begin(), cpd[cid].end());
+                changed.insert(cnb[cid].begin(), cnb[cid].end());
+                for (unsigned id : changed) erase_signature(id);
                 unsigned new_cid = cnb.size(); 
                 
                 cnb.push_back(cnb[cid]);
                 cpd.push_back(cpd[cid]);
                 ref_clusters[new_cid] = std::unordered_set<unsigned>(); 
-                origianl_ref.push_back(0);   
+                if (new_cid >= origianl_ref.size()) origianl_ref.resize(new_cid + 1);
                 
                 for (unsigned v : hits) {
                     ref_clusters[cid].erase(v);
@@ -1679,6 +1718,8 @@ int Index::insert_node(unsigned u, const std::vector<unsigned>& orig_nb, const s
 
                 for (unsigned prev : cpd[cid]) cnb[prev].push_back(new_cid);
                 for (unsigned next : cnb[cid]) cpd[next].push_back(new_cid);
+                for (unsigned id : changed) add_signature(id);
+                add_signature(new_cid);
             }
         }
     };
@@ -1698,9 +1739,33 @@ int Index::insert_node(unsigned u, const std::vector<unsigned>& orig_nb, const s
 
     CompSig u_sig = {c_nb, c_pd}; 
 
+    auto active_neighbors = [&](const std::vector<unsigned>& neighbors) {
+        std::vector<unsigned> result;
+        for (unsigned v : neighbors) {
+            if (reduction_ref[v] != (unsigned)-1) result.push_back(v);
+        }
+        std::sort(result.begin(), result.end());
+        result.erase(std::unique(result.begin(), result.end()), result.end());
+        return result;
+    };
+    auto original_nb = active_neighbors(orig_nb);
+    auto original_pd = active_neighbors(orig_pd);
+    unsigned target_cid = (unsigned)-1;
     auto it = signature_map.find(u_sig);
     if (it != signature_map.end()) {
-        unsigned target_cid = it->second;
+        for (unsigned candidate : it->second) {
+            unsigned representative = *ref_clusters[candidate].begin();
+            // An adjacent vertex gains an edge to u, so it cannot be equivalent to u.
+            if (std::binary_search(original_nb.begin(), original_nb.end(), representative) ||
+                std::binary_search(original_pd.begin(), original_pd.end(), representative)) continue;
+            if (active_neighbors(*g->get_neighbors(representative)) == original_nb &&
+                active_neighbors(*g->get_predecessors(representative)) == original_pd) {
+                target_cid = candidate;
+                break;
+            }
+        }
+    }
+    if (target_cid != (unsigned)-1) {
         ref_clusters[target_cid].insert(u);
         reduction_ref[u] = target_cid;
         return 0;
@@ -1708,17 +1773,22 @@ int Index::insert_node(unsigned u, const std::vector<unsigned>& orig_nb, const s
     } else {
 
         unsigned new_u_cid = cnb.size();
+        std::set<unsigned> changed(c_nb.begin(), c_nb.end());
+        changed.insert(c_pd.begin(), c_pd.end());
+        for (unsigned id : changed) erase_signature(id);
         cnb.push_back(c_nb);
         cpd.push_back(c_pd);
         
         ref_clusters[new_u_cid] = std::unordered_set<unsigned>{u}; 
         reduction_ref[u] = new_u_cid;
-        origianl_ref.push_back(u);
+        if (new_u_cid >= origianl_ref.size()) origianl_ref.resize(new_u_cid + 1);
+        origianl_ref[new_u_cid] = u;
 
         for (unsigned target : c_nb) cpd[target].push_back(new_u_cid);
         for (unsigned target : c_pd) cnb[target].push_back(new_u_cid);
 
-        signature_map[u_sig] = new_u_cid;
+        for (unsigned id : changed) add_signature(id);
+        add_signature(new_u_cid);
         return 1;
     }
 }
@@ -1764,10 +1834,10 @@ void Index::test_dynamic_updates() {
     }
     auto t2 = std::chrono::high_resolution_clock::now();
 
-    printf("Successfully delete %u nodes, effective node: %d, time: %ld ms.\n", 
+    printf("Successfully delete %u nodes, effective node: %d, time: %lld ms.\n",
            num_to_test, 
            effective_delete,
-           std::chrono::duration_cast<std::chrono::milliseconds>(t2 - t1).count()
+           static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(t2 - t1).count())
           //  signature_map.size());
           );
 
@@ -1777,10 +1847,10 @@ void Index::test_dynamic_updates() {
         effective_insert += insert_node(backup.u, backup.nb, backup.pd); // 调用你之前写好的 insert_node
     }
     auto t4 = std::chrono::high_resolution_clock::now();
-    printf("Successfully insert %u nodes, effective node: %d, time: %ld ms.\n", 
+    printf("Successfully insert %u nodes, effective node: %d, time: %lld ms.\n",
            num_to_test, 
            effective_insert,
-           std::chrono::duration_cast<std::chrono::milliseconds>(t4 - t3).count()
+           static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(t4 - t3).count())
           //  signature_map.size());
           );
            
